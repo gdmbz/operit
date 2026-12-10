@@ -84,16 +84,16 @@ function shot1(t, a, b) {
   {
     boilSeed('s1wish');
     const cx = 1392, cy = 236;
-    const pop = easeOut(seg(t, 2.7, 4.6));
-    const R = 5.4 * pop * (1 + 0.09 * Math.sin(t * 1.9));
+    const popG = easeOut(seg(t, 2.7, 4.6));
+    const R = 5.4 * popG * (1 + 0.09 * Math.sin(t * 1.9));
     for (let i = 5; i >= 1; i--) paint(ellPts(cx, cy, R * 3.1 * i, R * 3.1 * i, 16), { wash: PAL.ochre, ink: null, fillOp: 15, sw: 0 });
     const ray = R * (3.4 + 1.2 * Math.sin(t * 2.2));
     for (let d = 0; d < 4; d++) {
       push(); translate(cx, cy); rotate(d * Math.PI / 2 + t * 0.05);
-      paint([[0, -ray], [ray * 0.12, 0], [0, ray], [-ray * 0.12, 0]], { wash: PAL.ochre, ink: null, fillOp: 185 * pop, sw: 0 });
+      paint([[0, -ray], [ray * 0.12, 0], [0, ray], [-ray * 0.12, 0]], { wash: PAL.ochre, ink: null, fillOp: 185 * popG, sw: 0 });
       pop();
     }
-    paint(ellPts(cx, cy, R, R, 10), { wash: PAL.ochre, fill: PAL.cream, fillOp: 242 * pop, ink: PAL.ink, sw: 0.9 * pop, curv: 0.4 });
+    paint(ellPts(cx, cy, R, R, 10), { wash: PAL.ochre, fill: PAL.cream, fillOp: 242 * popG, ink: PAL.ink, sw: 0.9 * popG, curv: 0.4 });
   }
 
   for (let i = 0; i < 3; i++) {
