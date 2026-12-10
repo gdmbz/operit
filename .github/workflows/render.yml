@@ -6,7 +6,7 @@ on:
       duration:
         description: '视频总时长（秒）'
         required: false
-        default: '10'
+        default: '105.14'
       fps:
         description: '帧率'
         required: false
@@ -18,7 +18,7 @@ on:
       shards:
         description: '分片数量（总 job 数）'
         required: false
-        default: '8'
+        default: '20'
   push:
     branches: [main]
 
@@ -34,7 +34,7 @@ jobs:
         id: gen
         shell: bash
         run: |
-          DUR="${{ github.event.inputs.duration || '10' }}"
+          DUR="${{ github.event.inputs.duration || '105.14' }}"
           FPS="${{ github.event.inputs.fps || '24' }}"
           SHARDS="${{ github.event.inputs.shards || '8' }}"
           echo "时长: $DUR s  fps: $FPS  分片: $SHARDS"
@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 330
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 20
       matrix:
         shard: ${{ fromJson(needs.setup.outputs.matrix) }}
     steps:
@@ -185,7 +185,7 @@ jobs:
 
       - name: 编码 MP4
         run: |
-          node render.mjs --encode --out=out/video.mp4 --fps=${{ needs.setup.outputs.fps }}
+          node render.mjs --encode --out=out/video.mp4 --audio=assets/song.mp3 --fps=${{ needs.setup.outputs.fps }}
           ls -lh out/video.mp4
 
       - uses: actions/upload-artifact@v5
