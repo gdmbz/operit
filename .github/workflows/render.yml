@@ -76,17 +76,34 @@ jobs:
       - name: 安装依赖
         run: npm ci || npm install
 
-      - name: 安装 Chrome 与 ffmpeg
+      - name: 安装系统依赖
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          set -x
+          sudo apt-get update || (sleep 15 && sudo apt-get update)
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg fonts-noto-cjk \
+            libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
+            libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 \
+            || true
+          which ffmpeg || echo "WARN: ffmpeg 缺失（渲染分片不需要，仅编码阶段需要）"
+          fc-list | grep -ci "Noto Sans CJK" || echo "WARN: 中文字体未装上"
+
+      - name: 安装 Chrome
+        run: |
           npx --yes puppeteer browsers install chrome
 
       - name: 定位 Chrome
         run: |
-          CHROME=$(find "$HOME/.cache/puppeteer" -name chrome -type f | head -1)
-          echo "CHROME=$CHROME"
-          echo "CHROME_PATH=$CHROME" >> $GITHUB_ENV
+          CHROME="$HOME/.cache/puppeteer/chrome"
+          BIN=$(find "$CHROME" -type f -name chrome 2>/dev/null | head -1)
+          if [ -z "$BIN" ]; then
+            BIN=$(find "$HOME/.cache/puppeteer" -type f \( -name chrome -o -name 'chrome-headless-shell' \) 2>/dev/null | head -1)
+          fi
+          echo "CHROME=$BIN"
+          echo "CHROME_PATH=$BIN" >> $GITHUB_ENV
+          test -x "$BIN" || { echo "ERROR: Chrome 未找到"; exit 1; }
+          "$BIN" --version || true
 
       - name: 渲染分片 ${{ matrix.shard.start }}:${{ matrix.shard.end }}
         env:
@@ -123,8 +140,12 @@ jobs:
       - name: 安装依赖与 ffmpeg
         run: |
           npm ci || npm install
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
+          sudo apt-get update || (sleep 15 && sudo apt-get update)
+          for i in 1 2 3; do
+            sudo apt-get install -y --no-install-recommends ffmpeg && break
+            echo "ffmpeg 安装重试 $i"; sleep 10; sudo apt-get update
+          done
+          which ffmpeg && ffmpeg -version | head -1
 
       - name: 下载全部帧
         uses: actions/download-artifact@v4
