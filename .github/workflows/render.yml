@@ -1,0 +1,155 @@
+name: Render MV
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: '视频总时长（秒）'
+        required: false
+        default: '10'
+      fps:
+        description: '帧率'
+        required: false
+        default: '24'
+      workers:
+        description: '每个分片内并行 Chrome 数'
+        required: false
+        default: '2'
+      shards:
+        description: '分片数量（总 job 数）'
+        required: false
+        default: '8'
+  push:
+    branches: [main]
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+      total_frames: ${{ steps.gen.outputs.total_frames }}
+      fps: ${{ steps.gen.outputs.fps }}
+    steps:
+      - name: 计算分片矩阵
+        id: gen
+        shell: bash
+        run: |
+          DUR="${{ github.event.inputs.duration || '10' }}"
+          FPS="${{ github.event.inputs.fps || '24' }}"
+          SHARDS="${{ github.event.inputs.shards || '8' }}"
+          TOTAL=$(python3 -c "import math;print(int(math.ceil(float('$DUR')*int('$FPS'))))")
+          echo "总帧数: $TOTAL fps: $FPS 分片: $SHARDS"
+          python3 - "$TOTAL" "$SHARDS" > matrix.json <<'PY'
+          import sys, json, math
+          total, shards = int(sys.argv[1]), int(sys.argv[2])
+          per = math.ceil(total / shards)
+          items = []
+          for i in range(shards):
+              a = i * per
+              b = min(total, (i + 1) * per)
+              if a < b:
+                  items.append({"shard": i, "start": a, "end": b})
+          print(json.dumps(items))
+          PY
+          cat matrix.json
+          echo "matrix=$(cat matrix.json | tr -d '\n')" >> $GITHUB_OUTPUT
+          echo "total_frames=$TOTAL" >> $GITHUB_OUTPUT
+          echo "fps=$FPS" >> $GITHUB_OUTPUT
+
+  render:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: ${{ fromJson(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 安装依赖
+        run: npm ci || npm install
+
+      - name: 安装 Chrome 与 ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          npx --yes puppeteer browsers install chrome
+
+      - name: 定位 Chrome
+        run: |
+          CHROME=$(find "$HOME/.cache/puppeteer" -name chrome -type f | head -1)
+          echo "CHROME=$CHROME"
+          echo "CHROME_PATH=$CHROME" >> $GITHUB_ENV
+
+      - name: 渲染分片 ${{ matrix.shard.start }}:${{ matrix.shard.end }}
+        env:
+          W: ${{ github.event.inputs.workers || '2' }}
+        run: |
+          echo "分片 ${{ matrix.shard.shard }}：帧 ${{ matrix.shard.start }} → ${{ matrix.shard.end }}"
+          node render.mjs --frames --range=${{ matrix.shard.start }}:${{ matrix.shard.end }} --workers=$W --soft-gl --chrome="$CHROME_PATH"
+
+      - name: 打包帧
+        if: always()
+        run: |
+          tar -czf frames-${{ matrix.shard.shard }}.tar.gz -C out/frames . || true
+          ls -lh frames-*.tar.gz || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-${{ matrix.shard.shard }}
+          path: frames-*.tar.gz
+          retention-days: 3
+          if-no-files-found: warn
+
+  encode:
+    needs: [setup, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装依赖与 ffmpeg
+        run: |
+          npm ci || npm install
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: 下载全部帧
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          merge-multiple: true
+          path: shards
+
+      - name: 合并帧
+        run: |
+          mkdir -p out/frames
+          for f in shards/*.tar.gz; do
+            [ -f "$f" ] || continue
+            echo "解包 $f"
+            tar -xzf "$f" -C out/frames
+          done
+          echo "帧总数: $(ls out/frames/*.jpg 2>/dev/null | wc -l)"
+
+      - name: 编码 MP4
+        run: |
+          node render.mjs --encode --out=out/video.mp4 --fps=${{ needs.setup.outputs.fps }}
+          ls -lh out/video.mp4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MV-video
+          path: out/video.mp4
+          retention-days: 30

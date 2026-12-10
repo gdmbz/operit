@@ -1,0 +1,15 @@
+<!doctype html><html><body>
+<script src="node_modules/p5/lib/p5.min.js"></script>
+<script>
+window.steps=[];
+const s = (m)=>{window.steps.push(m); console.log('STEP '+m)};
+s('p5 loaded? ' + (typeof p5));
+window.ready=false; window.setupRan=false;
+function setup(){ s('setup enter'); createCanvas(320,180,WEBGL); s('canvas made');
+  brush.scaleBrushes(5); s('scaled');
+  window.setupRan=true; window.ready=true; s('ready set'); }
+function draw(){ background(240); }
+</script>
+<script src="node_modules/p5.brush/dist/p5.brush.js"></script>
+<script>console.log('brush type after load: '+typeof window.brush)</script>
+</body></html>
