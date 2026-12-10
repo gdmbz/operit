@@ -75,18 +75,16 @@ jobs:
       - name: 安装依赖
         run: npm ci || npm install
 
-      - name: 安装系统依赖
+      - name: 安装 Chrome 运行库
         run: |
           set -x
-          sudo apt-get update || (sleep 15 && sudo apt-get update)
+          sudo apt-get update || true
           sudo apt-get install -y --no-install-recommends \
-            ffmpeg fonts-noto-cjk \
             libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
             libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
-            libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 \
-            || true
-          which ffmpeg || echo "WARN: ffmpeg 缺失（渲染分片不需要，仅编码阶段需要）"
-          fc-list | grep -ci "Noto Sans CJK" || echo "WARN: 中文字体未装上"
+            libxrandr2 libgbm1 libpango-1.0-0 libcairo2 \
+            || echo "WARN: 部分运行库未装上，Chrome 若启动失败再看这里"
+          fc-list 2>/dev/null | grep -ci "Noto Sans CJK" || echo "WARN: 无中文字体"
 
       - name: 安装 Chrome
         run: |
@@ -136,15 +134,33 @@ jobs:
         with:
           node-version: '22'
 
-      - name: 安装依赖与 ffmpeg
+      - name: 安装依赖
+        run: npm ci || npm install
+
+      - name: 安装 ffmpeg（静态版，不依赖 apt）
         run: |
-          npm ci || npm install
-          sudo apt-get update || (sleep 15 && sudo apt-get update)
-          for i in 1 2 3; do
-            sudo apt-get install -y --no-install-recommends ffmpeg && break
-            echo "ffmpeg 安装重试 $i"; sleep 10; sudo apt-get update
-          done
-          which ffmpeg && ffmpeg -version | head -1
+          set -x
+          mkdir -p "$HOME/bin"
+          URL="https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz"
+          if curl -sSL --retry 3 --retry-delay 5 -m 180 "$URL" -o /tmp/ff.tar.xz && [ -s /tmp/ff.tar.xz ]; then
+            tar -xJf /tmp/ff.tar.xz -C /tmp
+            FF=$(find /tmp -maxdepth 2 -type f -name ffmpeg | head -1)
+            if [ -n "$FF" ]; then
+              cp "$FF" "$HOME/bin/ffmpeg"
+              cp "$(dirname "$FF")/ffprobe" "$HOME/bin/ffprobe" 2>/dev/null || true
+            fi
+          fi
+          # 回退：apt
+          if [ ! -x "$HOME/bin/ffmpeg" ]; then
+            echo "静态包不可用，回退 apt"
+            sudo apt-get update || true
+            sudo apt-get install -y --no-install-recommends ffmpeg || true
+            which ffmpeg && ln -sf "$(which ffmpeg)" "$HOME/bin/ffmpeg" || true
+          fi
+          chmod +x "$HOME/bin/ffmpeg" 2>/dev/null || true
+          echo "$HOME/bin" >> $GITHUB_PATH
+          "$HOME/bin/ffmpeg" -version | head -3
+          test -x "$HOME/bin/ffmpeg" || { echo "ERROR: ffmpeg 装不上"; exit 1; }
 
       - name: 下载全部帧
         uses: actions/download-artifact@v4
