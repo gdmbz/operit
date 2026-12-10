@@ -137,30 +137,34 @@ jobs:
       - name: 安装依赖
         run: npm ci || npm install
 
-      - name: 安装 ffmpeg（静态版，不依赖 apt）
+      - name: 准备 ffmpeg
         run: |
           set -x
           mkdir -p "$HOME/bin"
-          URL="https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz"
-          if curl -sSL --retry 3 --retry-delay 5 -m 180 "$URL" -o /tmp/ff.tar.xz && [ -s /tmp/ff.tar.xz ]; then
-            tar -xJf /tmp/ff.tar.xz -C /tmp
-            FF=$(find /tmp -maxdepth 2 -type f -name ffmpeg | head -1)
-            if [ -n "$FF" ]; then
-              cp "$FF" "$HOME/bin/ffmpeg"
-              cp "$(dirname "$FF")/ffprobe" "$HOME/bin/ffprobe" 2>/dev/null || true
+          if command -v ffmpeg >/dev/null 2>&1; then
+            echo "系统已有 ffmpeg:"; ffmpeg -version | head -2
+            ln -sf "$(command -v ffmpeg)" "$HOME/bin/ffmpeg"
+            ln -sf "$(command -v ffprobe)" "$HOME/bin/ffprobe" 2>/dev/null || true
+          else
+            echo "系统无 ffmpeg，尝试 apt"
+            sudo apt-get update -o Acquire::Retries=3 || true
+            sudo apt-get install -y --no-install-recommends ffmpeg || true
+          fi
+          if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -x "$HOME/bin/ffmpeg" ]; then
+            echo "apt 失败，改用静态二进制（tar.bz2）"
+            curl -sSL --retry 3 --retry-delay 5 -m 240 \
+              https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              -o /tmp/ff.tar.xz || true
+            ls -lh /tmp/ff.tar.xz || true
+            if [ -s /tmp/ff.tar.xz ] && tar -xJf /tmp/ff.tar.xz -C /tmp 2>/dev/null; then
+              FF=$(find /tmp -maxdepth 3 -type f -name ffmpeg | head -1)
+              [ -n "$FF" ] && cp "$FF" "$HOME/bin/ffmpeg" && cp "$(dirname "$FF")/ffprobe" "$HOME/bin/" 2>/dev/null || true
             fi
           fi
-          # 回退：apt
-          if [ ! -x "$HOME/bin/ffmpeg" ]; then
-            echo "静态包不可用，回退 apt"
-            sudo apt-get update || true
-            sudo apt-get install -y --no-install-recommends ffmpeg || true
-            which ffmpeg && ln -sf "$(which ffmpeg)" "$HOME/bin/ffmpeg" || true
-          fi
-          chmod +x "$HOME/bin/ffmpeg" 2>/dev/null || true
           echo "$HOME/bin" >> $GITHUB_PATH
-          "$HOME/bin/ffmpeg" -version | head -3
-          test -x "$HOME/bin/ffmpeg" || { echo "ERROR: ffmpeg 装不上"; exit 1; }
+          "$HOME/bin/ffmpeg" -version 2>/dev/null | head -2 || true
+          command -v ffmpeg || [ -x "$HOME/bin/ffmpeg" ] || { echo "ERROR: ffmpeg 全部方案失败"; exit 1; }
+          echo "ffmpeg 就绪: $(command -v ffmpeg || echo $HOME/bin/ffmpeg)"
 
       - name: 下载全部帧
         uses: actions/download-artifact@v4
