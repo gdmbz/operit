@@ -37,23 +37,22 @@ jobs:
           DUR="${{ github.event.inputs.duration || '10' }}"
           FPS="${{ github.event.inputs.fps || '24' }}"
           SHARDS="${{ github.event.inputs.shards || '8' }}"
-          TOTAL=$(python3 -c "import math;print(int(math.ceil(float('$DUR')*int('$FPS'))))")
-          echo "总帧数: $TOTAL fps: $FPS 分片: $SHARDS"
-          python3 - "$TOTAL" "$SHARDS" > matrix.json <<'PY'
-          import sys, json, math
-          total, shards = int(sys.argv[1]), int(sys.argv[2])
-          per = math.ceil(total / shards)
+          echo "时长: $DUR s  fps: $FPS  分片: $SHARDS"
+          python3 - "$DUR" "$FPS" "$SHARDS" > matrix.json <<'PY'
+          import sys, json
+          dur, fps, shards = float(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+          # render.mjs 的 --range=A:B 单位是「秒」，不是帧
+          per = dur / shards
           items = []
           for i in range(shards):
-              a = i * per
-              b = min(total, (i + 1) * per)
+              a = round(i * per, 3)
+              b = round(min(dur, (i + 1) * per), 3)
               if a < b:
                   items.append({"shard": i, "start": a, "end": b})
           print(json.dumps(items))
           PY
           cat matrix.json
           echo "matrix=$(cat matrix.json | tr -d '\n')" >> $GITHUB_OUTPUT
-          echo "total_frames=$TOTAL" >> $GITHUB_OUTPUT
           echo "fps=$FPS" >> $GITHUB_OUTPUT
 
   render:
