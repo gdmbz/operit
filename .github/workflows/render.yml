@@ -36,7 +36,7 @@ jobs:
         run: |
           DUR="${{ github.event.inputs.duration || '105.14' }}"
           FPS="${{ github.event.inputs.fps || '24' }}"
-          SHARDS="${{ github.event.inputs.shards || '8' }}"
+          SHARDS="${{ github.event.inputs.shards || '20' }}"
           echo "时长: $DUR s  fps: $FPS  分片: $SHARDS"
           python3 - "$DUR" "$FPS" "$SHARDS" > matrix.json <<'PY'
           import sys, json

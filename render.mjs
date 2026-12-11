@@ -81,7 +81,7 @@ const browser = IS_FIREFOX ? await puppeteer.launch({
 async function openPage(tag = '') {
   const page = await browser.newPage();
   page.on('console', m => { if (['error', 'warn'].includes(m.type())) console.log(`[page${tag}]`, m.text()); });
-  page.on('pageerror', e => console.log(`[page error${tag}]`, e.message));
+  page.on('pageerror', e => console.log(`[page error${tag}]`, e.message, '\n--- STACK ---\n', e.stack || '(no stack)'));
   await page.goto(pathToFileURL(resolve('studio.html')).href + '?render', { waitUntil: IS_FIREFOX ? 'domcontentloaded' : 'networkidle0' });
   await page.waitForFunction('window.ready === true', { timeout: 60000 });
   if (args.loop) {

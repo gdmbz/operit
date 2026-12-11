@@ -182,7 +182,17 @@ function centred(pts, draw) {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   push(); translate(cx, cy); draw(pts.map(([x, y]) => [x - cx, y - cy])); pop();
 }
-function paint(pts, o = {}) { centred(pts, (P) => paintAt(P, o)); }
+// A shape with zero area in either axis makes p5.brush's polygon fill divide by zero and then read
+// from an undefined ray endpoint ("Cannot read properties of undefined (reading 'x')"). Filled
+// shapes collapse like that on real frames — e.g. at t=0 the wish star's pop-in scale is still 0, so
+// every bloom circle has radius 0. Nothing would be visible anyway, so skip those. inkLine() is
+// exempt: a straight line is legitimately zero-height.
+function degenerate(pts) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return !(x1 - x0 > 1e-6) || !(y1 - y0 > 1e-6);
+}
+function paint(pts, o = {}) { if (!pts.length || degenerate(pts)) return; centred(pts, (P) => paintAt(P, o)); }
 function paintAt(pts, o) {
   if (o.wash || o.fill || o.hatch) {
     if (o.wash) brush.wash(o.wash, o.washOp ?? 255); else brush.noWash();
@@ -287,7 +297,7 @@ function draw() {
   push(); translate(-W / 2, -H / 2);
   BOILN = Math.floor(T * BOIL); CLAWD_N = 0; boilSeed('frame'); noiseSeed(77);
   image(paperG, 0, 0);
-  drawWorld(T);
+  try { drawWorld(T); } catch (err) { console.error('[drawWorld FAIL at T=' + T + ']\n' + (err && err.stack ? err.stack : err)); throw err; }
   pop();
 }
 function composite(t) {

@@ -2,3 +2,17 @@ node_modules
 out/
 check.js
 check2.js
+diag_degen.js
+probe_brush.js
+fetch_jobs.sh
+fetch_log.sh
+job0.log
+jobs.json
+o2.log
+out.log
+diag_full.js
+diag_overlay.js
+diag_pts.js
+diag_run.js
+diag_static.js
+*.log
