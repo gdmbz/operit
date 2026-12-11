@@ -1,3 +1,11 @@
+// ============ STYLE SWITCH ============
+// 'hand'  : the original watercolour/ink look — bleeding washes, textured fill, wobbling pressure-sensitive ink.
+// 'anime' : cel shading — flat opaque fills, no bleed/texture, even-width lineart, hard shadow shapes, no jitter.
+// Every shape in the film goes through paint()/inkLine(), so flipping this one constant restyles the
+// characters and scenery together without touching clawd.js or the scenes.
+const STYLE = 'anime';
+const ANIME = STYLE === 'anime';
+
 // core.js: constants, helpers, paper, paint wrapper, compositing and render hooks.
 // Length and rhythm come from PROJECT in config.js.
 const W = 1920, H = 1080;
@@ -17,7 +25,9 @@ const backOut = x => { x = clamp(x); const s = 1.9; return 1 + (s + 1) * Math.po
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const bpOf = t => (t - OFF) / BEAT;
 // Seeded by the boil frame, so linework "boils" at BOIL fps like hand-drawn animation.
-const jit = a => (random() * 2 - 1) * a;
+// Anime lineart doesn't wobble: returning 0 makes every jittered outline hold its shape exactly, and
+// pinning the boil frame to 0 stops the whole film from shimmering frame to frame.
+const jit = a => ANIME ? 0 : (random() * 2 - 1) * a;
 // Each boil drawing holds for several frames, so whatever isn't moving must draw the same until the next one. But a moving
 // thing uses a different amount of randomness each frame, which shifts the stream for everything drawn after it and makes
 // that re-boil every frame (jitter). boilSeed(key) restarts the stream from the boil frame and a key (any string or
@@ -206,17 +216,30 @@ function extentOk(pts) {
 function paintAt(pts, o) {
   if (!extentOk(pts)) return;
   if (o.wash || o.fill || o.hatch) {
-    if (o.wash) brush.wash(o.wash, o.washOp ?? 255); else brush.noWash();
-    if (o.fill) { brush.fill(o.fill, o.fillOp ?? 170); brush.fillBleed(o.bleed ?? .1); brush.fillTexture(o.tex ?? .4, o.border ?? .35); } else brush.noFill();
-    if (o.hatch) { brush.hatch(o.hatch.d, o.hatch.a, o.hatch.o || { rand: .15 }); brush.hatchStyle(o.hatch.b || 'HB', o.hatch.c || PAL.ink, o.hatch.w || 1); } else brush.noHatch();
-    brush.noStroke();
-    if (o.curv) { brush.beginShape(o.curv); for (const p of pts) brush.vertex(p[0], p[1]); brush.endShape(true); }
-    else brush.polygon(pts);
+    if (ANIME) {
+      // Cel shading: one flat opaque colour, no bleed, no grain, no hatching.
+      // `fill` (when given) is the base tone; `wash` is used as-is for backgrounds.
+      brush.noWash(); brush.noHatch(); brush.noStroke();
+      brush.fill(o.fill || o.wash, o.fillOp ?? o.washOp ?? 255);
+      brush.fillBleed(0); brush.fillTexture(0, 0);
+      if (o.curv) { brush.beginShape(o.curv); for (const p of pts) brush.vertex(p[0], p[1]); brush.endShape(true); }
+      else brush.polygon(pts);
+    } else {
+      if (o.wash) brush.wash(o.wash, o.washOp ?? 255); else brush.noWash();
+      if (o.fill) { brush.fill(o.fill, o.fillOp ?? 170); brush.fillBleed(o.bleed ?? .1); brush.fillTexture(o.tex ?? .4, o.border ?? .35); } else brush.noFill();
+      if (o.hatch) { brush.hatch(o.hatch.d, o.hatch.a, o.hatch.o || { rand: .15 }); brush.hatchStyle(o.hatch.b || 'HB', o.hatch.c || PAL.ink, o.hatch.w || 1); } else brush.noHatch();
+      brush.noStroke();
+      if (o.curv) { brush.beginShape(o.curv); for (const p of pts) brush.vertex(p[0], p[1]); brush.endShape(true); }
+      else brush.polygon(pts);
+    }
   }
   // the outline is one continuous tapered stroke, not a stroke per side
   if (o.ink !== null) {
-    brush.noWash(); brush.noFill(); brush.noHatch(); brush.set(o.br || 'ink', o.ink || PAL.ink, o.sw ?? 1);
-    brush.beginShape(o.curv || 0); for (const p of pts) brush.vertex(p[0], p[1]); brush.endShape(true);
+    brush.noWash(); brush.noFill(); brush.noHatch();
+    brush.set(ANIME ? (o.br === 'inkfine' || o.br === 'dry' ? 'linefine' : 'line') : (o.br || 'ink'), o.ink || PAL.ink, o.sw ?? 1);
+    // Anime lineart ignores curvature smoothing — a spline bulges the contour, a polyline keeps it crisp.
+    const curv = ANIME ? 0 : (o.curv || 0);
+    brush.beginShape(curv); for (const p of pts) brush.vertex(p[0], p[1]); brush.endShape(true);
   }
 }
 function inkLine(pts, sw = 1, col = PAL.ink, br = 'ink', curv = .5) {
@@ -227,7 +250,9 @@ function inkLine(pts, sw = 1, col = PAL.ink, br = 'ink', curv = .5) {
     let far = false;
     for (let i = 1; i < P.length && !far; i++) if (Math.abs(P[i][0] - P[0][0]) >= 0.5 || Math.abs(P[i][1] - P[0][1]) >= 0.5) far = true;
     if (!far) return;
-    brush.noFill(); brush.noWash(); brush.noHatch(); brush.set(br, col, sw); brush.spline(P, curv);
+    brush.noFill(); brush.noWash(); brush.noHatch();
+    brush.set(ANIME ? (br === 'inkfine' || br === 'dry' ? 'linefine' : 'line') : br, col, sw);
+    brush.spline(P, ANIME ? 0 : curv);
   });
 }
 
@@ -276,6 +301,8 @@ function flushLetters() {
 function lcg(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 function makePaper() {
   const g = createGraphics(W, H); g.pixelDensity(1); const c = g.drawingContext, rnd = lcg(11);
+  // Anime: a clean white ground. Watercolour paper fibres and brown stains would read as dirt.
+  if (ANIME) { c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, H); return g; }
   c.fillStyle = PAL.paper; c.fillRect(0, 0, W, H);
   for (let i = 0; i < 70; i++) { const x = rnd() * W, y = rnd() * H, r = 120 + rnd() * 380, gr = c.createRadialGradient(x, y, 0, x, y, r), a = .045 * rnd(); gr.addColorStop(0, `rgba(160,125,80,${a})`); gr.addColorStop(1, 'rgba(160,125,80,0)'); c.fillStyle = gr; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
   c.lineWidth = 1;
@@ -285,6 +312,8 @@ function makePaper() {
 // Static grain + vignette, multiplied over the painted frame so pigment sits "in" the paper.
 function makeGrain() {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'), rnd = lcg(5);
+  // Anime: no film grain, no vignette. A pure white multiply layer is a no-op.
+  if (ANIME) { c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, H); return cv; }
   const id = c.createImageData(W, H), d = id.data;
   for (let i = 0; i < d.length; i += 4) { const v = 255 - (rnd() < .55 ? rnd() * rnd() * 34 : 0); d[i] = v; d[i + 1] = v - 1; d[i + 2] = v - 3; d[i + 3] = 255; }
   c.putImageData(id, 0, 0);
@@ -298,6 +327,10 @@ function defineBrushes() {
   brush.add('ink', { type: 'default', weight: 5, scatter: .25, sharpness: .8, grain: 40, opacity: 235, spacing: .2, pressure: [1.15, .75], rotate: 'natural', noise: .15 });
   brush.add('inkfine', { type: 'default', weight: 2.6, scatter: .15, sharpness: .85, grain: 40, opacity: 230, spacing: .2, pressure: [1.1, .8], rotate: 'natural', noise: .1 });
   brush.add('dry', { type: 'default', weight: 14, scatter: 3, sharpness: .3, grain: 6, opacity: 90, spacing: .6, pressure: [1, .6], rotate: 'natural', noise: .4 });
+  // Anime lineart: perfectly even width, no scatter, no grain, no pressure taper, no boiling.
+  // This is what turns the wobbly ink outline into a clean cel-shaded contour.
+  brush.add('line', { type: 'default', weight: 4, scatter: 0, sharpness: 1, grain: 0, opacity: 255, spacing: .08, pressure: [1, 1], rotate: 'natural', noise: 0 });
+  brush.add('linefine', { type: 'default', weight: 2.4, scatter: 0, sharpness: 1, grain: 0, opacity: 255, spacing: .08, pressure: [1, 1], rotate: 'natural', noise: 0 });
 }
 
 // ---------- frame ----------
@@ -314,7 +347,7 @@ function draw() {
   if (!window.ready) return;
   LETTERS = []; CAM = LAST_CAM = null;
   push(); translate(-W / 2, -H / 2);
-  BOILN = Math.floor(T * BOIL); CLAWD_N = 0; boilSeed('frame'); noiseSeed(77);
+  BOILN = ANIME ? 0 : Math.floor(T * BOIL); CLAWD_N = 0; boilSeed('frame'); noiseSeed(77);
   image(paperG, 0, 0);
   try { drawWorld(T); } catch (err) { console.error('[drawWorld FAIL at T=' + T + ']\n' + (err && err.stack ? err.stack : err)); throw err; }
   pop();
