@@ -182,18 +182,29 @@ function centred(pts, draw) {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   push(); translate(cx, cy); draw(pts.map(([x, y]) => [x - cx, y - cy])); pop();
 }
-// A shape with zero area in either axis makes p5.brush's polygon fill divide by zero and then read
-// from an undefined ray endpoint ("Cannot read properties of undefined (reading 'x')"). Filled
-// shapes collapse like that on real frames — e.g. at t=0 the wish star's pop-in scale is still 0, so
-// every bloom circle has radius 0. Nothing would be visible anyway, so skip those. inkLine() is
-// exempt: a straight line is legitimately zero-height.
+// A shape with (near-)zero area makes p5.brush's fill scatter pass divide by zero and then read
+// from an undefined ray endpoint ("Cannot read properties of undefined (reading 'x')"). Tiny-but-not-
+// quite-zero is just as fatal as exactly zero: at t=2.708 the wish star's pop-in is ~0.05% done, so
+// its outline is ~0.003px across and the fill blew up mid-endShape. Sub-pixel shapes are invisible
+// anyway, so require at least half a pixel of extent in BOTH axes. inkLine() is exempt: a straight
+// line is legitimately zero-height.
 function degenerate(pts) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  return !(x1 - x0 > 1e-6) || !(y1 - y0 > 1e-6);
+  return !(x1 - x0 >= 0.5) || !(y1 - y0 >= 0.5);
 }
 function paint(pts, o = {}) { if (!pts.length || degenerate(pts)) return; centred(pts, (P) => paintAt(P, o)); }
+// Last line of defence. p5.brush's fill/hatch passes divide by the polygon's extent, so any shape
+// that collapses (either axis) throws "Cannot read properties of undefined (reading 'x')" from inside
+// endShape. centred() has already shifted the points to their own centre, so a degenerate shape is
+// simply one whose bounding box is under half a pixel — invisible, safe to drop.
+function extentOk(pts) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+  return (x1 - x0) >= 0.5 && (y1 - y0) >= 0.5;
+}
 function paintAt(pts, o) {
+  if (!extentOk(pts)) return;
   if (o.wash || o.fill || o.hatch) {
     if (o.wash) brush.wash(o.wash, o.washOp ?? 255); else brush.noWash();
     if (o.fill) { brush.fill(o.fill, o.fillOp ?? 170); brush.fillBleed(o.bleed ?? .1); brush.fillTexture(o.tex ?? .4, o.border ?? .35); } else brush.noFill();
@@ -209,7 +220,15 @@ function paintAt(pts, o) {
   }
 }
 function inkLine(pts, sw = 1, col = PAL.ink, br = 'ink', curv = .5) {
-  centred(pts, (P) => { brush.noFill(); brush.noWash(); brush.noHatch(); brush.set(br, col, sw); brush.spline(P, curv); });
+  if (!pts.length) return;
+  centred(pts, (P) => {
+    // spline() needs at least 2 distinct points, and a stroke thinner than a pixel paints nothing.
+    if (P.length < 2 || sw < 0.02) return;
+    let far = false;
+    for (let i = 1; i < P.length && !far; i++) if (Math.abs(P[i][0] - P[0][0]) >= 0.5 || Math.abs(P[i][1] - P[0][1]) >= 0.5) far = true;
+    if (!far) return;
+    brush.noFill(); brush.noWash(); brush.noHatch(); brush.set(br, col, sw); brush.spline(P, curv);
+  });
 }
 
 // ---------- lettering (drawn on the 2D compositor, under the paper grain) ----------
