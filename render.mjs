@@ -82,8 +82,8 @@ async function openPage(tag = '') {
   const page = await browser.newPage();
   page.on('console', m => { if (['error', 'warn'].includes(m.type())) console.log(`[page${tag}]`, m.text()); });
   page.on('pageerror', e => console.log(`[page error${tag}]`, e.message, '\n--- STACK ---\n', e.stack || '(no stack)'));
-  await page.goto(pathToFileURL(resolve('studio.html')).href + '?render', { waitUntil: IS_FIREFOX ? 'domcontentloaded' : 'networkidle0' });
-  await page.waitForFunction('window.ready === true', { timeout: 60000 });
+  await page.goto(pathToFileURL(resolve('studio.html')).href + '?render', { waitUntil: IS_FIREFOX ? 'domcontentloaded' : 'networkidle0', timeout: 120000 });
+  await page.waitForFunction('window.ready === true', { timeout: 180000 });
   if (args.loop) {
     const ok = await page.evaluate(name => { if (!LOOPS[name]) return false; window.LOOP = LOOPS[name]; return true; }, args.loop);
     if (!ok) { console.error(`no loop named "${args.loop}"`); process.exit(1); }
@@ -135,10 +135,21 @@ if (args.sheet || args.strip) {
   console.log(`${todo.length} frames to render (${last - first + 1 - todo.length} already done), ${workers} workers`);
   let next = 0, done = 0; const start = Date.now();
   await Promise.all(Array.from({ length: workers }, async (_, w) => {
-    const page = await openPage('#' + w);
+    let page = await openPage('#' + w);
     while (next < todo.length) {
       const i = todo[next++], f = `${FRAMES_DIR}/f${String(i).padStart(5, '0')}.jpg`;
-      const buf = await frameOf(page, i / fps, 'image/jpeg', .94);
+      let buf;
+      // One retry per frame: SwiftShader occasionally poisons the WebGL context (uniform3f lands on
+      // an unrelated program) and every later call fails. Rebuilding the page clears it.
+      for (let attempt = 0; ; attempt++) {
+        try { buf = await frameOf(page, i / fps, 'image/jpeg', .94); break; }
+        catch (e) {
+          if (attempt >= 1) throw e;
+          console.log(`frame ${i} failed (${e.message}), reopening page`);
+          try { await page.close(); } catch (_) {}
+          page = await openPage('#' + w + 'r');
+        }
+      }
       writeFileSync(f + '.tmp', buf); renameSync(f + '.tmp', f);
       if (++done % 24 === 0 || done === todo.length) {
         const el = (Date.now() - start) / 1000;

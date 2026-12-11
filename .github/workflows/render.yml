@@ -104,7 +104,11 @@ jobs:
 
       - name: 渲染分片 ${{ matrix.shard.start }}:${{ matrix.shard.end }}
         env:
-          W: ${{ github.event.inputs.workers || '2' }}
+          # 每台 runner 只开 1 个 Chrome。SwiftShader（--soft-gl）是 CPU 模拟 GPU，
+          # 同一进程里的两个 Chrome 实例会共享 shader program 句柄，出现
+          # "uniform3f: 位置不是来自关联程序" 并让页面卡死（goto 30s 超时）。
+          # 20 个分片已经分布在 20 台 runner 上并行，进程内不需要再翻倍。
+          W: 1
         run: |
           echo "分片 ${{ matrix.shard.shard }}：帧 ${{ matrix.shard.start }} → ${{ matrix.shard.end }}"
           node render.mjs --frames --range=${{ matrix.shard.start }}:${{ matrix.shard.end }} --workers=$W --soft-gl --chrome="$CHROME_PATH"
