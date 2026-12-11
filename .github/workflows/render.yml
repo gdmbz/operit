@@ -65,9 +65,9 @@ jobs:
       matrix:
         shard: ${{ fromJson(needs.setup.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -119,7 +119,7 @@ jobs:
           tar -czf frames-${{ matrix.shard.shard }}.tar.gz -C out/frames . || true
           ls -lh frames-*.tar.gz || true
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: frames-${{ matrix.shard.shard }}
@@ -132,9 +132,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -171,7 +171,7 @@ jobs:
           echo "ffmpeg 就绪: $(command -v ffmpeg || echo $HOME/bin/ffmpeg)"
 
       - name: 下载全部帧
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           pattern: frames-*
           merge-multiple: true
@@ -192,7 +192,7 @@ jobs:
           node render.mjs --encode --out=out/video.mp4 --audio=assets/song.mp3 --fps=${{ needs.setup.outputs.fps }}
           ls -lh out/video.mp4
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: MV-video
           path: out/video.mp4
